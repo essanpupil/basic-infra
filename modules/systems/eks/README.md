@@ -23,3 +23,27 @@ The public Kubernetes API endpoint is enabled by default and permits all IPv4
 addresses by default. Restrict `endpoint_public_access_cidrs` to trusted ranges,
 or set `endpoint_public_access = false` to make the endpoint private only. Set
 `kubernetes_version` to pin the EKS control plane version.
+
+The default configuration creates one managed node group named
+`<name>-workers`. Set `node_groups` to configure multiple groups:
+
+```hcl
+node_groups = {
+  general = {
+    instance_types = ["t3.medium"]
+    capacity_type  = "ON_DEMAND"
+    desired_size   = 2
+    min_size       = 1
+    max_size       = 4
+  }
+  spot = {
+    instance_types = ["t3.large"]
+    capacity_type  = "SPOT"
+    desired_size   = 0
+    min_size       = 0
+    max_size       = 5
+  }
+}
+```
+
+Node group names are `<name>-<map key>` and are exposed in `node_group_names`.

@@ -36,23 +36,18 @@ module "node_role" {
   tags = var.tags
 }
 
-resource "aws_eks_node_group" "this" {
+module "node_groups" {
+  for_each = local.node_groups
+  source   = "../eks-node-group"
+
   cluster_name    = aws_eks_cluster.this.name
-  node_group_name = "${var.name}-workers"
+  node_group_name = "${var.name}-${each.key}"
   node_role_arn   = module.node_role.role_arn
   subnet_ids      = var.subnet_ids
-  instance_types  = var.instance_types
-  capacity_type   = var.capacity_type
-
-  scaling_config {
-    desired_size = var.desired_size
-    min_size     = var.min_size
-    max_size     = var.max_size
-  }
-
-  update_config {
-    max_unavailable = 1
-  }
-
-  tags = var.tags
+  instance_types  = each.value.instance_types
+  capacity_type   = each.value.capacity_type
+  desired_size    = each.value.desired_size
+  min_size        = each.value.min_size
+  max_size        = each.value.max_size
+  tags            = var.tags
 }

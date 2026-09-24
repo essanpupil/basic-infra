@@ -24,5 +24,6 @@ module "eks" {
   desired_size                 = var.desired_size
   min_size                     = var.min_size
   max_size                     = var.max_size
+  node_groups                  = var.node_groups
   tags                         = var.tags
 }

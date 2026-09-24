@@ -15,6 +15,11 @@ output "cluster_certificate_authority_data" {
 }
 
 output "node_group_name" {
-  description = "EKS managed node group name."
-  value       = aws_eks_node_group.this.node_group_name
+  description = "Name of the default workers node group."
+  value       = try(module.node_groups["workers"].node_group_name, null)
+}
+
+output "node_group_names" {
+  description = "EKS managed node group names keyed by their configured map key."
+  value       = { for key, group in module.node_groups : key => group.node_group_name }
 }
