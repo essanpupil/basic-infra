@@ -11,5 +11,6 @@ terraform {
 
 provider "aws" {
   # IAM is global; the provider still requires a region for its API client.
-  region = "us-east-1"
+  region  = "us-east-1"
+  profile = "central"
 }

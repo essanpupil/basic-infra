@@ -2,9 +2,22 @@ data "aws_iam_policy_document" "assume_role" {
   statement {
     actions = ["sts:AssumeRole"]
 
-    principals {
-      type        = "Service"
-      identifiers = [var.trusted_service]
+    dynamic "principals" {
+      for_each = var.trusted_service == null ? [] : [var.trusted_service]
+
+      content {
+        type        = "Service"
+        identifiers = [principals.value]
+      }
+    }
+
+    dynamic "principals" {
+      for_each = length(var.trusted_principal_arns) == 0 ? [] : [var.trusted_principal_arns]
+
+      content {
+        type        = "AWS"
+        identifiers = principals.value
+      }
     }
   }
 }

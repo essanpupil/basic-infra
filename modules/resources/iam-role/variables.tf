@@ -4,8 +4,15 @@ variable "name" {
 }
 
 variable "trusted_service" {
-  description = "AWS service principal allowed to assume this role."
+  description = "Optional AWS service principal allowed to assume this role."
   type        = string
+  default     = null
+}
+
+variable "trusted_principal_arns" {
+  description = "AWS principal ARNs allowed to assume this role."
+  type        = list(string)
+  default     = []
 }
 
 variable "managed_policy_arns" {

@@ -13,8 +13,8 @@ locals {
   ]
 
   tags = {
-    Environment = "dev"
-    ManagedBy   = "Terraform"
-    Purpose     = "Dummy IAM users"
+    Account   = "central"
+    ManagedBy = "Terraform"
+    Purpose   = "Engineering IAM users"
   }
 }
