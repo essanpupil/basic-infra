@@ -8,6 +8,12 @@ output "cluster_endpoint" {
   value       = module.support_cluster.cluster_endpoint
 }
 
+output "cluster_certificate_authority_data" {
+  description = "Base64-encoded cluster CA certificate."
+  value       = module.support_cluster.cluster_certificate_authority_data
+  sensitive   = true
+}
+
 output "node_group_names" {
   description = "Managed node group names."
   value       = module.support_cluster.node_group_names
