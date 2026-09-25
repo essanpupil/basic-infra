@@ -66,6 +66,7 @@ variable "node_groups" {
   description = "Optional map of managed node groups keyed by a short name; when null, the legacy single-group settings are used."
   type = map(object({
     instance_types = list(string)
+    ami_type       = optional(string)
     capacity_type  = string
     desired_size   = number
     min_size       = number

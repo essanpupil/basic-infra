@@ -23,6 +23,12 @@ variable "instance_types" {
   type        = list(string)
 }
 
+variable "ami_type" {
+  description = "Optional EKS-optimized AMI type for the worker nodes."
+  type        = string
+  default     = null
+}
+
 variable "capacity_type" {
   description = "Worker capacity type: ON_DEMAND or SPOT."
   type        = string

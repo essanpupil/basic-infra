@@ -5,6 +5,7 @@ resource "aws_eks_node_group" "this" {
   subnet_ids      = var.subnet_ids
   instance_types  = var.instance_types
   capacity_type   = var.capacity_type
+  ami_type        = var.ami_type
 
   scaling_config {
     desired_size = var.desired_size

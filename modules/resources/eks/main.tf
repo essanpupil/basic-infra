@@ -45,6 +45,7 @@ module "node_groups" {
   node_role_arn   = module.node_role.role_arn
   subnet_ids      = var.subnet_ids
   instance_types  = each.value.instance_types
+  ami_type        = each.value.ami_type
   capacity_type   = each.value.capacity_type
   desired_size    = each.value.desired_size
   min_size        = each.value.min_size
