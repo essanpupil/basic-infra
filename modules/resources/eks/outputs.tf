@@ -14,6 +14,11 @@ output "cluster_certificate_authority_data" {
   sensitive   = true
 }
 
+output "cluster_security_group_id" {
+  description = "Security group ID used by the EKS cluster and managed nodes."
+  value       = aws_eks_cluster.this.vpc_config[0].cluster_security_group_id
+}
+
 output "node_group_name" {
   description = "Name of the default workers node group."
   value       = try(module.node_groups["workers"].node_group_name, null)

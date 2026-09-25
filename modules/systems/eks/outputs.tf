@@ -14,6 +14,11 @@ output "cluster_certificate_authority_data" {
   sensitive   = true
 }
 
+output "cluster_security_group_id" {
+  description = "Security group ID used by the EKS cluster and managed nodes."
+  value       = module.eks.cluster_security_group_id
+}
+
 output "node_group_name" {
   description = "Name of the default workers node group, or null when custom node groups are configured."
   value       = module.eks.node_group_name

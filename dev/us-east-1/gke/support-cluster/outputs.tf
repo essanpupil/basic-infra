@@ -17,3 +17,13 @@ output "vpc_id" {
   description = "VPC ID created for the cluster."
   value       = module.support_cluster.vpc_id
 }
+
+output "private_subnet_ids" {
+  description = "Private subnet IDs available to the RDS subnet group."
+  value       = module.support_cluster.private_subnet_ids
+}
+
+output "cluster_security_group_id" {
+  description = "EKS cluster security group ID for database ingress rules."
+  value       = module.support_cluster.cluster_security_group_id
+}
