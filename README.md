@@ -1,34 +1,58 @@
 # basic-infra
-Proof of Concept for basic GKE infra code repo.
 
-## Task A: Terraform
-### Folder layout
-```
+Proof of Concept for AWS infrastructure managed with Terraform.
+
+## Folder layout
+
+```text
 .
+├── central
+│   └── global/iam-users
 ├── dev
-│   ├── global
+│   ├── global/iam-roles
 │   └── us-east-1
 │       ├── gke
+│       │   ├── argo-cd
+│       │   └── support-cluster
+│       ├── rds/app-db
+│       ├── secrets/app-db
 │       └── vpc
-├── central
-│   └── global
-│       └── iam-users
 ├── staging
-│   ├── global
+│   ├── global/iam-roles
 │   └── us-east-1
-│       └── gke
+│       ├── gke
+│       │   ├── argo-cd
+│       │   └── support-cluster
+│       ├── rds/app-db
+│       ├── secrets/app-db
+│       └── vpc
 └── prod
-    ├── global
+    ├── global/iam-roles
     └── us-east-1
-        └── gke
+        ├── gke
+        │   ├── argo-cd
+        │   └── support-cluster
+        ├── rds/app-db
+        ├── secrets/app-db
+        └── vpc
 ```
-### Descriptions
-1. Folder dev, staging, and prod each represent deployment environment.
-2. Subfolder us-east-1 represent region where the resources is deployed.
-3. Subfodler global is used to configure resources that is not region sensitive such as IAM, S3, etc.
-4. The central account is kept outside the workload environments and owns shared IAM users.
+
+The `dev`, `staging`, and `prod` directories represent workload environments.
+The central account is outside those environments and owns the shared IAM users.
+`global` is for resources that are not region-specific; `us-east-1` contains
+regional resources.
+
+Direct Terraform module calls use the Git repository at
+`https://github.com/essanpupil/basic-infra.git`, pinned to `main`.
 
 The central IAM user configuration uses the AWS CLI profile named `central` and
-requires `dev_account_id` to grant each user permission to assume their assigned
-dev role. The dev IAM role configurations require `central_account_id` so their
-trust policies can refer to the users in that account.
+requires `dev_account_id`, `staging_account_id`, and `prod_account_id` to grant
+each user permission to assume their assigned engineering role in all three
+accounts. Each environment's IAM role configurations require `central_account_id`
+so their trust policies can refer to users in the central account.
+
+The dev configurations use the default AWS CLI profile. Staging and production
+use the `staging` and `prod` profiles. Configure those profiles with credentials
+for their respective AWS accounts before applying. The Argo CD and RDS stacks
+read local Terraform state from their environment's support-cluster and secrets
+stacks; apply those dependencies first.
