@@ -1,5 +1,7 @@
 terraform {
-  required_version = ">= 1.9.0"
+  backend "s3" {}
+
+  required_version = ">= 1.10.0"
 
   required_providers {
     aws = {
@@ -11,6 +13,5 @@ terraform {
 
 provider "aws" {
   # IAM is global; the provider still requires a region for its API client.
-  region  = "us-east-1"
-  profile = "central"
+  region = "us-east-1"
 }

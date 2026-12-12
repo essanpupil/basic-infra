@@ -1,0 +1,162 @@
+name: Terraform plan
+
+on:
+  workflow_call:
+    inputs:
+      target_environment:
+        description: AWS account and GitHub Environment prefix.
+        required: true
+        type: string
+      stacks:
+        description: Newline-separated Terraform roots relative to the environment directory.
+        required: true
+        type: string
+      stack_set:
+        description: Plan all roots, the dependency foundation, or its consumers.
+        required: false
+        default: all
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    name: Plan ${{ inputs.target_environment }} infrastructure
+    runs-on: ubuntu-latest
+    concurrency:
+      group: terraform-plan-${{ inputs.target_environment }}
+      cancel-in-progress: false
+    environment: ${{ inputs.target_environment }}-plan
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+      STACKS: ${{ inputs.stacks }}
+      STACK_SET: ${{ inputs.stack_set }}
+      AWS_REGION: us-east-1
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_PLAN_BUCKET: ${{ vars.TF_PLAN_BUCKET }}
+      CENTRAL_AWS_ACCOUNT_ID: ${{ vars.CENTRAL_AWS_ACCOUNT_ID }}
+      DEV_AWS_ACCOUNT_ID: ${{ vars.DEV_AWS_ACCOUNT_ID }}
+      STAGING_AWS_ACCOUNT_ID: ${{ vars.STAGING_AWS_ACCOUNT_ID }}
+      PROD_AWS_ACCOUNT_ID: ${{ vars.PROD_AWS_ACCOUNT_ID }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Configure AWS credentials through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+
+      - name: Verify AWS account and plan bucket
+        shell: bash
+        run: |
+          actual_account_id="$(aws sts get-caller-identity --query Account --output text)"
+          if [[ -z "$AWS_ACCOUNT_ID" || "$actual_account_id" != "$AWS_ACCOUNT_ID" ]]; then
+            echo "Expected AWS account $AWS_ACCOUNT_ID but received $actual_account_id" >&2
+            exit 1
+          fi
+          if [[ -z "$TF_STATE_BUCKET" || -z "$TF_PLAN_BUCKET" ]]; then
+            echo "TF_STATE_BUCKET and TF_PLAN_BUCKET must be configured" >&2
+            exit 1
+          fi
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: 1.14.6
+          terraform_wrapper: false
+
+      - name: Generate and upload plans
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$TARGET_ENVIRONMENT" == "central" ]]; then
+            export TF_VAR_dev_account_id="$DEV_AWS_ACCOUNT_ID"
+            export TF_VAR_staging_account_id="$STAGING_AWS_ACCOUNT_ID"
+            export TF_VAR_prod_account_id="$PROD_AWS_ACCOUNT_ID"
+          else
+            export TF_VAR_central_account_id="$CENTRAL_AWS_ACCOUNT_ID"
+          fi
+
+          plan_prefix="${TARGET_ENVIRONMENT}/runs/${GITHUB_RUN_ID}"
+          mkdir -p "$RUNNER_TEMP/terraform-plans"
+          manifest="$RUNNER_TEMP/terraform-plans/manifest.json"
+          printf '{"environment":"%s","run_id":"%s","commit_sha":"%s","stacks":[' \
+            "$TARGET_ENVIRONMENT" "$GITHUB_RUN_ID" "$GITHUB_SHA" > "$manifest"
+          first=true
+
+          while IFS= read -r stack || [[ -n "$stack" ]]; do
+            [[ -z "$stack" ]] && continue
+            case "$STACK_SET" in
+              all) ;;
+              foundation)
+                [[ "$stack" == global/iam-roles/* || "$stack" == "us-east-1/vpc" || \
+                   "$stack" == "us-east-1/gke/support-cluster" || \
+                   "$stack" == "us-east-1/secrets/app-db" ]] || continue
+                ;;
+              dependents)
+                [[ "$stack" == "us-east-1/rds/app-db" || \
+                   "$stack" == "us-east-1/gke/argo-cd" ]] || continue
+                ;;
+              *) echo "Unknown stack_set '$STACK_SET'" >&2; exit 1 ;;
+            esac
+            stack_dir="${TARGET_ENVIRONMENT}/${stack}"
+            state_key="${TARGET_ENVIRONMENT}/${stack}.tfstate"
+            plan_file="$RUNNER_TEMP/terraform-plans/${stack}.tfplan"
+            plan_text="$RUNNER_TEMP/terraform-plans/${stack}.txt"
+            mkdir -p "$(dirname "$plan_file")"
+
+            echo "Planning ${stack_dir}"
+            if [[ "$stack" == "us-east-1/gke/argo-cd" || "$stack" == "us-east-1/rds/app-db" ]]; then
+              export TF_VAR_terraform_state_bucket="$TF_STATE_BUCKET"
+            else
+              unset TF_VAR_terraform_state_bucket || true
+            fi
+
+            terraform -chdir="$stack_dir" init \
+              -input=false \
+              -backend-config="bucket=${TF_STATE_BUCKET}" \
+              -backend-config="key=${state_key}" \
+              -backend-config="region=${AWS_REGION}" \
+              -backend-config="encrypt=true" \
+              -backend-config="use_lockfile=true"
+
+            set +e
+            terraform -chdir="$stack_dir" plan \
+              -input=false \
+              -detailed-exitcode \
+              -out="$plan_file"
+            plan_exit=$?
+            set -e
+            if [[ "$plan_exit" -gt 2 ]]; then
+              exit "$plan_exit"
+            fi
+
+            terraform -chdir="$stack_dir" show -no-color "$plan_file" > "$plan_text"
+            cat "$plan_text"
+            aws s3 cp "$plan_file" \
+              "s3://${TF_PLAN_BUCKET}/${plan_prefix}/${stack}.tfplan" \
+              --sse AES256
+            aws s3 cp "$plan_text" \
+              "s3://${TF_PLAN_BUCKET}/${plan_prefix}/${stack}.txt" \
+              --sse AES256
+
+            if [[ "$first" == true ]]; then first=false; else printf ',' >> "$manifest"; fi
+            printf '"%s"' "$stack" >> "$manifest"
+          done <<< "$STACKS"
+
+          printf ']}\n' >> "$manifest"
+          aws s3 cp "$manifest" \
+            "s3://${TF_PLAN_BUCKET}/${plan_prefix}/manifest.json" \
+            --sse AES256
+
+          echo "Plan files and review output saved under s3://${TF_PLAN_BUCKET}/${plan_prefix}/"

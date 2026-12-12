@@ -1,5 +1,7 @@
 terraform {
-  required_version = ">= 1.9.0"
+  backend "s3" {}
+
+  required_version = ">= 1.10.0"
 
   required_providers {
     aws = {
@@ -10,6 +12,5 @@ terraform {
 }
 
 provider "aws" {
-  region  = "us-east-1"
-  profile = "staging"
+  region = "us-east-1"
 }

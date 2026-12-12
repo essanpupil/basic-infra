@@ -1,16 +1,20 @@
 data "terraform_remote_state" "support_cluster" {
-  backend = "local"
+  backend = "s3"
 
   config = {
-    path = "${path.root}/../../gke/support-cluster/terraform.tfstate"
+    bucket = var.terraform_state_bucket
+    key    = "staging/us-east-1/gke/support-cluster.tfstate"
+    region = "us-east-1"
   }
 }
 
 data "terraform_remote_state" "app_db_secret" {
-  backend = "local"
+  backend = "s3"
 
   config = {
-    path = "${path.root}/../../secrets/app-db/terraform.tfstate"
+    bucket = var.terraform_state_bucket
+    key    = "staging/us-east-1/secrets/app-db.tfstate"
+    region = "us-east-1"
   }
 }
 

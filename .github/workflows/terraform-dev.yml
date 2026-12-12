@@ -1,0 +1,41 @@
+name: Terraform plan dev
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dev/**"
+      - "modules/**"
+      - ".github/workflows/terraform-dev.yml"
+      - ".github/workflows/terraform-plan.yml"
+  workflow_dispatch:
+    inputs:
+      stack_set:
+        description: Plan all roots, the dependency foundation, or its consumers.
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - foundation
+          - dependents
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    uses: ./.github/workflows/terraform-plan.yml
+    with:
+      target_environment: dev
+      stack_set: ${{ inputs.stack_set || 'all' }}
+      stacks: |
+        global/iam-roles/frontend-eng
+        global/iam-roles/backend-eng
+        global/iam-roles/infra-eng
+        us-east-1/vpc
+        us-east-1/gke/support-cluster
+        us-east-1/secrets/app-db
+        us-east-1/rds/app-db
+        us-east-1/gke/argo-cd

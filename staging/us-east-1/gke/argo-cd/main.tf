@@ -1,8 +1,10 @@
 data "terraform_remote_state" "support" {
-  backend = "local"
+  backend = "s3"
 
   config = {
-    path = "${path.root}/../support-cluster/terraform.tfstate"
+    bucket = var.terraform_state_bucket
+    key    = "staging/us-east-1/gke/support-cluster.tfstate"
+    region = "us-east-1"
   }
 }
 

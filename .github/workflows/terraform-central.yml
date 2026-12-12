@@ -1,0 +1,27 @@
+name: Terraform plan central
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "central/**"
+      - "dev/global/iam-roles/**"
+      - "staging/global/iam-roles/**"
+      - "prod/global/iam-roles/**"
+      - "modules/**"
+      - ".github/workflows/terraform-central.yml"
+      - ".github/workflows/terraform-plan.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    uses: ./.github/workflows/terraform-plan.yml
+    with:
+      target_environment: central
+      stack_set: all
+      stacks: |
+        global/iam-users

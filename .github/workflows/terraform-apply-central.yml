@@ -1,0 +1,22 @@
+name: Apply central Terraform plan
+
+on:
+  workflow_dispatch:
+    inputs:
+      plan_run_id:
+        description: Successful central plan workflow run ID.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  apply:
+    uses: ./.github/workflows/terraform-apply.yml
+    with:
+      target_environment: central
+      plan_run_id: ${{ inputs.plan_run_id }}
+      stacks: |
+        global/iam-users

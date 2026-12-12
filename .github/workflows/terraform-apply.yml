@@ -1,0 +1,162 @@
+name: Terraform apply saved plan
+
+on:
+  workflow_call:
+    inputs:
+      target_environment:
+        description: AWS account and GitHub Environment prefix.
+        required: true
+        type: string
+      stacks:
+        description: Newline-separated Terraform roots relative to the environment directory.
+        required: true
+        type: string
+      plan_run_id:
+        description: Successful plan workflow run ID to apply.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  apply:
+    name: Apply ${{ inputs.target_environment }} plan ${{ inputs.plan_run_id }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: terraform-apply-${{ inputs.target_environment }}
+      cancel-in-progress: false
+    environment: ${{ inputs.target_environment }}-apply
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+      STACKS: ${{ inputs.stacks }}
+      PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+      AWS_REGION: us-east-1
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_PLAN_BUCKET: ${{ vars.TF_PLAN_BUCKET }}
+      CENTRAL_AWS_ACCOUNT_ID: ${{ vars.CENTRAL_AWS_ACCOUNT_ID }}
+      DEV_AWS_ACCOUNT_ID: ${{ vars.DEV_AWS_ACCOUNT_ID }}
+      STAGING_AWS_ACCOUNT_ID: ${{ vars.STAGING_AWS_ACCOUNT_ID }}
+      PROD_AWS_ACCOUNT_ID: ${{ vars.PROD_AWS_ACCOUNT_ID }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+    steps:
+      - name: Configure AWS credentials through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ env.AWS_ACCOUNT_ID }}
+
+      - name: Verify AWS account and fetch plan manifest
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual_account_id="$(aws sts get-caller-identity --query Account --output text)"
+          if [[ -z "$AWS_ACCOUNT_ID" || "$actual_account_id" != "$AWS_ACCOUNT_ID" ]]; then
+            echo "Expected AWS account $AWS_ACCOUNT_ID but received $actual_account_id" >&2
+            exit 1
+          fi
+          if [[ ! "$PLAN_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "plan_run_id must be a numeric GitHub Actions run ID" >&2
+            exit 1
+          fi
+          if [[ -z "$TF_STATE_BUCKET" || -z "$TF_PLAN_BUCKET" ]]; then
+            echo "TF_STATE_BUCKET and TF_PLAN_BUCKET must be configured" >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/terraform-plans"
+          aws s3 cp \
+            "s3://${TF_PLAN_BUCKET}/${TARGET_ENVIRONMENT}/runs/${PLAN_RUN_ID}/manifest.json" \
+            "$RUNNER_TEMP/terraform-plans/manifest.json"
+          manifest_environment="$(jq -r '.environment' "$RUNNER_TEMP/terraform-plans/manifest.json")"
+          if [[ "$manifest_environment" != "$TARGET_ENVIRONMENT" ]]; then
+            echo "Plan environment '$manifest_environment' does not match '$TARGET_ENVIRONMENT'" >&2
+            exit 1
+          fi
+          manifest_run_id="$(jq -r '.run_id' "$RUNNER_TEMP/terraform-plans/manifest.json")"
+          if [[ "$manifest_run_id" != "$PLAN_RUN_ID" ]]; then
+            echo "Plan manifest run ID '$manifest_run_id' does not match '$PLAN_RUN_ID'" >&2
+            exit 1
+          fi
+          plan_commit="$(jq -r '.commit_sha' "$RUNNER_TEMP/terraform-plans/manifest.json")"
+          if [[ ! "$plan_commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Plan manifest has an invalid commit SHA" >&2
+            exit 1
+          fi
+          planned_stacks="$(jq -r '.stacks[]' "$RUNNER_TEMP/terraform-plans/manifest.json")"
+          if [[ -z "$planned_stacks" ]]; then
+            echo "Plan manifest contains no Terraform stacks" >&2
+            exit 1
+          fi
+          while IFS= read -r stack; do
+            [[ -z "$stack" ]] && continue
+            if ! grep -Fxq -- "$stack" <<< "$STACKS"; then
+              echo "Plan run $PLAN_RUN_ID contains unexpected stack '$stack'" >&2
+              exit 1
+            fi
+          done <<< "$planned_stacks"
+          echo "commit=$plan_commit" >> "$GITHUB_OUTPUT"
+          {
+            echo "stacks<<PLAN_STACKS_EOF"
+            printf '%s\n' "$planned_stacks"
+            echo "PLAN_STACKS_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check out the exact commit that was planned
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ steps.plan.outputs.commit }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: 1.14.6
+          terraform_wrapper: false
+
+      - name: Download and apply saved plans
+        shell: bash
+        env:
+          PLAN_STACKS: ${{ steps.plan.outputs.stacks }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$TARGET_ENVIRONMENT" == "central" ]]; then
+            export TF_VAR_dev_account_id="$DEV_AWS_ACCOUNT_ID"
+            export TF_VAR_staging_account_id="$STAGING_AWS_ACCOUNT_ID"
+            export TF_VAR_prod_account_id="$PROD_AWS_ACCOUNT_ID"
+          else
+            export TF_VAR_central_account_id="$CENTRAL_AWS_ACCOUNT_ID"
+          fi
+
+          plan_prefix="${TARGET_ENVIRONMENT}/runs/${PLAN_RUN_ID}"
+          while IFS= read -r stack || [[ -n "$stack" ]]; do
+            [[ -z "$stack" ]] && continue
+            stack_dir="${TARGET_ENVIRONMENT}/${stack}"
+            state_key="${TARGET_ENVIRONMENT}/${stack}.tfstate"
+            plan_file="$RUNNER_TEMP/terraform-plans/${stack}.tfplan"
+            mkdir -p "$(dirname "$plan_file")"
+
+            if [[ "$stack" == "us-east-1/gke/argo-cd" || "$stack" == "us-east-1/rds/app-db" ]]; then
+              export TF_VAR_terraform_state_bucket="$TF_STATE_BUCKET"
+            else
+              unset TF_VAR_terraform_state_bucket || true
+            fi
+
+            terraform -chdir="$stack_dir" init \
+              -input=false \
+              -backend-config="bucket=${TF_STATE_BUCKET}" \
+              -backend-config="key=${state_key}" \
+              -backend-config="region=${AWS_REGION}" \
+              -backend-config="encrypt=true" \
+              -backend-config="use_lockfile=true"
+
+            aws s3 cp \
+              "s3://${TF_PLAN_BUCKET}/${plan_prefix}/${stack}.tfplan" \
+              "$plan_file"
+            terraform -chdir="$stack_dir" apply -input=false "$plan_file"
+          done <<< "$PLAN_STACKS"

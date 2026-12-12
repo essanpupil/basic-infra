@@ -4,7 +4,7 @@ data "aws_availability_zones" "available" {
 }
 
 module "support_cluster" {
-  source = "../../../../modules/systems/eks"
+  source = "git::https://github.com/essanpupil/basic-infra.git//modules/systems/eks?ref=main"
 
   name                 = local.name
   vpc_cidr             = local.vpc_cidr
